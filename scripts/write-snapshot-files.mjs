@@ -28,6 +28,7 @@ export async function writeSnapshotFiles(rawSnapshot, previousSnapshot, {
     categories: snapshot.categories,
     retailers: snapshot.retailers,
     coverage: snapshot.coverage,
+    ...(snapshot.partial_refresh ? { partial_refresh: snapshot.partial_refresh, availability: snapshot.availability } : {}),
     price_change_stats: priceChangeStats,
   };
 

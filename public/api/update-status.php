@@ -147,16 +147,40 @@ function with_refresh_status(array $status): array
         ];
     }
 
+    $meta = read_cache(__DIR__ . '/../data/catalog-meta.json') ?? [];
+    $partial = $meta['partial_refresh'] ?? null;
+    $outcome = (string) ($refreshStatus['status'] ?? '');
+    $code = (string) ($refreshStatus['error_code'] ?? '');
+    $error = (string) ($refreshStatus['error'] ?? '');
+    $lastFull = (string) ($partial['last_full_refresh_at'] ?? $refreshStatus['generated_at'] ?? $snapshotGeneratedAt);
+    $lastPublished = (string) ($meta['generated_at'] ?? $refreshStatus['generated_at'] ?? $snapshotGeneratedAt);
+    if ($outcome === 'partial' || ($outcome === 'failed' && $code === 'catalog_partial_refresh')) {
+        $receipt = $refreshStatus['partial_refresh'] ?? [];
+        if (is_array($partial) && ($partial['updated_offers'] ?? 0) > 0 &&
+            ($refreshStatus['published_at'] ?? '') === $lastPublished &&
+            ($refreshStatus['generated_at'] ?? '') === $lastFull &&
+            ($receipt['observed_at'] ?? '') === ($partial['observed_at'] ?? null) &&
+            ($receipt['updated_offers'] ?? null) === $partial['updated_offers']) {
+            $outcome = 'partial';
+            $code = $error = '';
+        } else {
+            $outcome = 'failed';
+            $code = 'catalog_verification_failed';
+            $error = 'Partial refresh receipt does not match the published catalogue.';
+        }
+    }
     return array_merge($status, [
-        'catalog_availability' => read_cache(__DIR__ . '/../data/catalog-meta.json')['availability'] ?? null,
-        'refresh_status' => (string) ($refreshStatus['status'] ?? ''),
+        'catalog_availability' => $meta['availability'] ?? null,
+        'partial_refresh' => $partial,
+        'last_full_refresh_at' => $lastFull,
+        'refresh_status' => $outcome,
         'refresh_checked_at' => (string) ($refreshStatus['checked_at'] ?? ''),
-        'refresh_error' => (string) ($refreshStatus['error'] ?? ''),
-        'refresh_error_code' => (string) ($refreshStatus['error_code'] ?? ''),
+        'refresh_error' => $error,
+        'refresh_error_code' => $code,
         'refresh_diagnostics' => is_array($refreshStatus['diagnostics'] ?? null)
             ? $refreshStatus['diagnostics']
             : null,
-        'last_successful_refresh_at' => (string) ($refreshStatus['generated_at'] ?? $snapshotGeneratedAt),
+        'last_successful_refresh_at' => $lastPublished,
     ]);
 }
 

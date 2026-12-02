@@ -101,7 +101,7 @@ import {
 import { formatPlanText } from "./planText";
 import { calculateSavingsBreakdown } from "./savingsBreakdown";
 import { buildSharedBasketUrl, readSharedBasketUrl, SHARED_BASKET_PARAM } from "./shareBasket";
-import { runtimeAppUrl } from "./appConfig";
+import { LIVE_APP_URL, runtimeAppUrl } from "./appConfig";
 import {
   getInitialProductSort,
   PRODUCT_SORT_MODES,
@@ -2084,8 +2084,8 @@ function Header({
 }
 
 function AppIntro({ health, updateStatus }) {
-  const { locale, t } = usePreferences();
-  const collectedAt = resolveCatalogUpdatedAt(health, updateStatus);
+  const { language, locale, t } = usePreferences();
+  const collectedAt = updateStatus?.lastFullRefreshAt || resolveCatalogUpdatedAt(health, updateStatus);
   const collectedMs = Date.parse(collectedAt);
   const collectedLabel = Number.isFinite(collectedMs) ? new Intl.DateTimeFormat(locale, {
     timeZone: "Europe/Athens", dateStyle: "medium", timeStyle: "medium", hour12: false,
@@ -2093,9 +2093,8 @@ function AppIntro({ health, updateStatus }) {
   const refreshFailed = updateStatus?.refreshStatus === "failed";
   const coverageDegraded = isCatalogCoverageDegraded(updateStatus);
   const isSnapshot = health.source === "snapshot";
-  const snapshotTime = isSnapshot
-    ? formatDataTime(resolveCatalogUpdatedAt(health, updateStatus), locale, t)
-    : "";
+  const partialUpdate = updateStatus?.refreshStatus === "partial" && updateStatus.partialRefresh;
+  const updatedTime = formatDataTime(resolveCatalogUpdatedAt(health, updateStatus), locale, t);
   return (
     <section className="app-intro" aria-label={t("appPurpose")}>
       <div>
@@ -2105,7 +2104,8 @@ function AppIntro({ health, updateStatus }) {
           <a href={`${APP_BASE_PATH}data/catalog.json`} download="posokanei-catalog.json">
             <Download size={17} aria-hidden="true" />{t("downloadFullCatalogue")}
           </a>
-          {collectedLabel && <time dateTime={collectedAt}>{t("catalogueCollectedAt", { time: collectedLabel })}</time>}
+          <a href={`${LIVE_APP_URL}api/catalogue-archive.php?lang=${language}`}>{t("dailyArchive")}</a>
+          {collectedLabel && <time dateTime={collectedAt}>{t(updateStatus?.partialRefresh ? "lastFullUpdate" : "catalogueCollectedAt", { time: collectedLabel })}</time>}
         </div>
       </div>
       <a className="intro-facts" href={CATALOG_HEALTH_PATH} aria-label={t("dataStatus")}>
@@ -2114,6 +2114,8 @@ function AppIntro({ health, updateStatus }) {
             ? t("catalogueProtected")
             : refreshFailed
             ? t("lastAttemptFailed")
+            : partialUpdate
+            ? t("partialUpdate")
             : isSnapshot
             ? t("hourlyUpdates")
             : health.state === "online"
@@ -2121,8 +2123,9 @@ function AppIntro({ health, updateStatus }) {
               : t("waitingLivePrices")}
         </span>
         <span>
-          {isSnapshot
-            ? t("lastCatalogueUpdate", { time: snapshotTime })
+          {partialUpdate
+            ? t("checkedOffersAt", { count: updateStatus.partialRefresh.matched_offers, time: updatedTime })
+            : isSnapshot ? t("lastCatalogueUpdate", { time: updatedTime })
             : formatUpdateStatus(updateStatus, t, locale)}
         </span>
       </a>

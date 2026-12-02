@@ -170,16 +170,19 @@ test("image fallback download uses the unversioned official image after a versio
   }
 });
 
-test("a missing public image is cached from the official source", async () => {
+test("a missing public image is fetched through the source runner while proxy checks stay local", async () => {
   const directory = await mkdtemp(join(tmpdir(), "kalathi-image-fallback-"));
   const jpeg = Buffer.from([0xff, 0xd8, 0xff, ...Array(150).fill(1)]);
   const candidate = normalizeImageCandidate(product("product-1", "revision-2"));
   const calls = [];
   const fetcher = async (url) => {
+    assert.equal(new URL(url).hostname, "kalathitimon.com");
     calls.push(String(url));
-    if (String(url).startsWith("https://kalathitimon.com/")) {
-      return new Response("missing", { status: 502, headers: { "content-type": "text/plain" } });
-    }
+    return new Response("missing", { status: 502, headers: { "content-type": "text/plain" } });
+  };
+  const sourceFetcher = async (url) => {
+    assert.equal(new URL(url).hostname, "api.posokanei.gov.gr");
+    calls.push(String(url));
     return new Response(jpeg, { status: 200, headers: { "content-type": "image/jpeg" } });
   };
 
@@ -191,6 +194,7 @@ test("a missing public image is cached from the official source", async () => {
       concurrency: 1,
       proxyCheckSizes: [960],
       fetcher,
+      sourceFetcher,
     });
 
     assert.equal(result.files.length, 1);

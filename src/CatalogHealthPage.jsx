@@ -76,12 +76,18 @@ export default function CatalogHealthPage({ appBasePath, ui }) {
   );
   const productDelta = coverageDelta(current?.productCount, previous?.productCount);
   const offerDelta = coverageDelta(current?.totalOffers, previous?.totalOffers);
+  const partialUpdate = state.updateStatus?.refreshStatus === "partial";
   const updateFailed = state.updateStatus?.refreshStatus === "failed";
   const protectedCatalogue = updateFailed
     && PROTECTED_FAILURE_CODES.has(state.updateStatus?.refreshErrorCode);
   const unavailable = otherUnavailableChains(state.updateStatus?.unavailableRetailers);
   const transition = current?.retailers?.length > 0 && !current.retailers.some(row => row.id === "kritikos" && row.productCount > 0);
-  const statusKind = protectedCatalogue ? "protected" : updateFailed ? "delayed" : unavailable ? "partial" : "healthy";
+  const statusKind = protectedCatalogue ? "protected" : updateFailed ? "delayed" : unavailable ? "partial" : partialUpdate ? "updated" : "healthy";
+  const bannerTitle = unavailable ? appText("unavailablePrices", { chains: unavailable })
+    : partialUpdate ? appText("partialUpdate") : t(`catalogHealthStatus${capitalize(statusKind)}`);
+  const bannerBody = unavailable ? coverageCopy[language].unavailablePricesBody
+    : partialUpdate ? t("partialUpdateSummary", { count: number(state.updateStatus.partialRefresh?.updated_offers || 0) })
+    : t(`catalogHealthStatus${capitalize(statusKind)}Body`);
   const activeProducts = current?.productCount || 0;
   const headerHealth = activeProducts
     ? { state: "cached", source: "snapshot", activeProducts }
@@ -143,13 +149,16 @@ export default function CatalogHealthPage({ appBasePath, ui }) {
           <>
             <section className={`health-status-banner ${statusKind}`} aria-label={t("catalogHealthSyncStatus")}>
               <span className="health-status-icon">
-                {statusKind === "healthy"
+                {(statusKind === "healthy" || statusKind === "updated")
                   ? <CheckCheck size={22} aria-hidden="true" />
                   : <AlertCircle size={22} aria-hidden="true" />}
               </span>
               <div>
-                <strong>{unavailable ? appText("unavailablePrices", { chains: unavailable }) : t(`catalogHealthStatus${capitalize(statusKind)}`)}</strong>
-                <p>{unavailable ? coverageCopy[language].unavailablePricesBody : t(`catalogHealthStatus${capitalize(statusKind)}Body`)}</p>
+                <strong>{bannerTitle}</strong>
+                <p>{bannerBody}</p>
+                {state.updateStatus?.partialRefresh && <small>{appText("lastFullUpdate", {
+                  time: formatDataTime(state.updateStatus.lastFullRefreshAt, locale, t),
+                })}</small>}
                 {!transition && <a href={`${appBasePath}history/kritikos.json`} download="kritikos-history.json">{coverageCopy[language].kritikosHistory}</a>}
                 {updateFailed && state.updateStatus?.refreshCheckedAt ? (
                   <small>{t("catalogHealthLastAttempt", {

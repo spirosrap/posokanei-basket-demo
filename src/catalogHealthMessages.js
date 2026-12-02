@@ -12,6 +12,7 @@ const messages = {
     catalogHealthCurrentSync: "Τρέχων δημοσιευμένος κατάλογος",
     catalogHealthComparedWith: ({ time }) => `Σύγκριση με ${time}`,
     catalogHealthSyncStatus: "Κατάσταση τελευταίου συγχρονισμού",
+    partialUpdateSummary: ({ count }) => `Ενημερώθηκαν ${count} τιμές καταστημάτων. Οι υπόλοιπες διατηρούν την προηγούμενη ημερομηνία τους.`,
     catalogHealthStatusHealthy: "Ο κατάλογος ενημερώθηκε και πέρασε όλους τους ελέγχους.",
     catalogHealthStatusHealthyBody:
       "Οι αριθμοί που βλέπεις προέρχονται από την τελευταία πλήρη λήψη που δημοσιεύτηκε.",
@@ -61,6 +62,7 @@ const messages = {
     catalogHealthCurrentSync: "Current published catalogue",
     catalogHealthComparedWith: ({ time }) => `Compared with ${time}`,
     catalogHealthSyncStatus: "Latest synchronization status",
+    partialUpdateSummary: ({ count }) => `Updated ${count} retailer offers. Other offers retain their previous dates.`,
     catalogHealthStatusHealthy: "The catalogue was updated and passed every check.",
     catalogHealthStatusHealthyBody:
       "These figures come from the latest complete download that was published.",

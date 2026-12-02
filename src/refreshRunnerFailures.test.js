@@ -33,6 +33,39 @@ function commandFailure(stderr, stage, code = 1) {
   }), { refreshStage: stage });
 }
 
+test("the second host reporting a service error on an endpoint flags it once, even if a later host succeeds", async () => {
+  const notices = [];
+  const result = await tryRefreshHosts(["a", "a", "b", "c", "working"], async (host) => {
+    if (host === "working") return "complete";
+    const status = host === "b" ? 504 : 503;
+    throw commandFailure(`stats = fetch("/meta/stats")\nRuntimeError: /meta/categories returned HTTP ${status}`, "source_fetch");
+  }, async (host, _index, _error, assessment) => {
+    if (assessment) notices.push({ host, assessment });
+  });
+  assert.equal(result, "complete");
+  assert.deepEqual(notices, [{
+    host: "b",
+    assessment: "Likely PosoKanei service problem. Two refresh hosts received HTTP 503 and 504 from /meta/categories in this run.",
+  }]);
+});
+
+test("different endpoints, a refusal, timeouts, and hosted-site errors do not corroborate a source service error", async () => {
+  const errors = [
+    commandFailure("/meta/stats returned HTTP 502", "source_fetch"),
+    commandFailure("/products returned HTTP 503", "source_probe"),
+    commandFailure("/products returned HTTP 403", "source_fetch"),
+    commandFailure("/products request timed out", "source_fetch"),
+    commandFailure("/products returned HTTP 503", "catalog_verification"),
+  ];
+  const notices = [];
+  await assert.rejects(tryRefreshHosts(["a", "b", "c", "d", "e"], async (_host, index) => {
+    throw errors[index];
+  }, async (_host, _index, _error, assessment) => {
+    if (assessment) notices.push(assessment);
+  }), /All refresh runners failed/);
+  assert.deepEqual(notices, []);
+});
+
 test("fleet skips unreachable runners once, stops at the first complete download", async () => {
   const attempted = [], failed = [];
   const result = await tryRefreshHosts(["sleeping", "sleeping", "broken", "working", "spare"], async (host) => {
@@ -52,6 +85,17 @@ test("source rate limit stops the fleet rather than changing machines", async ()
     throw commandFailure("/meta/stats returned HTTP 429", "source_fetch");
   }, async () => {}), /HTTP 429/);
   assert.deepEqual(attempted, ["a"]);
+});
+
+test("a denied route falls through to a working runner", async () => {
+  const attempted = [];
+  const result = await tryRefreshHosts(["denied", "working"], async (host) => {
+    attempted.push(host);
+    if (host === "denied") throw commandFailure("/meta/stats returned HTTP 403", "source_fetch");
+    return "catalogue";
+  }, async () => {});
+  assert.equal(result, "catalogue");
+  assert.deepEqual(attempted, ["denied", "working"]);
 });
 
 test("real quiet subprocess failures preserve both output streams and exit status", async () => {
@@ -101,6 +145,10 @@ test("hosted catalogue verification and FTP errors do not blame PosoKanei", () =
   assert.equal(diagnoseRefreshError(error).error, "Hosted catalogue returned HTTP 503.");
   error.message = "Could not verify previous catalogue: fetch failed";
   assert.equal(diagnoseRefreshError(error).error_code, "catalog_verification_failed");
+  error.cause = new TypeError("fetch failed", {
+    cause: Object.assign(new Error("Connect Timeout Error"), { code: "UND_ERR_CONNECT_TIMEOUT" }),
+  });
+  assert.equal(diagnoseRefreshError(error).error_code, "timeout");
   error.refreshStage = "publication";
   error.message = "/usr/bin/curl exited with 28: FTP response timeout";
   assert.equal(diagnoseRefreshError(error).error_code, "publication_timeout");

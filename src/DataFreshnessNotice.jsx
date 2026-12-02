@@ -42,7 +42,7 @@ function CatalogueWarning({ health, updateStatus, formatDataTime, coverageDegrad
           {unavailable
             ? t("unavailablePrices", { chains: unavailable })
             : coverageDegraded
-            ? t("refreshCoverageDegradedTitle")
+            ? coverageCopy[language].refreshCoverageDegradedTitle
             : t("refreshFailedTitle")}
           </strong>
           <small>{t("lastCatalogueUpdate", { time: snapshotTime })}</small>
@@ -51,13 +51,13 @@ function CatalogueWarning({ health, updateStatus, formatDataTime, coverageDegrad
       </summary>
       <div className="freshness-details">
         <p>
-          {unavailable ? coverageCopy[language].unavailablePricesBody : t("refreshSnapshotExplanation")}
+          {unavailable ? coverageCopy[language].unavailablePricesBody : coverageCopy[language].refreshSnapshotExplanation}
           {refreshFailed
-            ? t("refreshAttempt", {
+            ? coverageCopy[language].refreshAttempt({
                 time: refreshAttemptTime,
                 error: friendlyRefreshError(
                   updateStatus?.refreshError,
-                  t,
+                  key => coverageCopy[language][key] || t(key),
                   updateStatus?.refreshErrorCode,
                 ),
               })

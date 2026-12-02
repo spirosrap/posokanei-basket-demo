@@ -248,8 +248,16 @@ export function annotatePriceChanges(
         });
       const hasActiveChange = offerContexts.some((context) => context?.offer?.price_change);
       const offers = offerContexts.map((context) => {
-        if (!context?.offer || !hasActiveChange || context.currentPrice === null) {
-          return context?.offer ?? context;
+        if (!context?.offer) return context;
+        const savedOffer = context.previousOffer;
+        if (currentSnapshot.partial_refresh && savedOffer &&
+            savedOffer.price === context.offer.price) {
+          return savedOffer.price_history
+            ? { ...context.offer, price_history: savedOffer.price_history }
+            : context.offer;
+        }
+        if (context.currentPrice === null || (!hasActiveChange && !(currentSnapshot.partial_refresh && savedOffer?.price_history?.length))) {
+          return context.offer;
         }
         const history = buildPriceHistory(
           context.previousOffer,

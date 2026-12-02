@@ -202,6 +202,7 @@ export async function cacheMissingCatalogImages({
   concurrency = DEFAULT_CONCURRENCY,
   proxyCheckSizes = PUBLIC_PROXY_CHECK_SIZES,
   fetcher = fetch,
+  sourceFetcher = fetcher,
 }) {
   await mkdir(outputDirectory, { recursive: true });
   const files = [];
@@ -231,7 +232,7 @@ export async function cacheMissingCatalogImages({
           continue;
         }
 
-        const source = await fetchFirstValidatedImage(officialImageCandidateUrls(candidate), fetcher, {
+        const source = await fetchFirstValidatedImage(officialImageCandidateUrls(candidate), sourceFetcher, {
           "Accept-Language": "el-GR,el;q=0.9,en;q=0.8",
           Origin: "https://posokanei.gov.gr",
           Referer: "https://posokanei.gov.gr/",

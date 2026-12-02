@@ -11,6 +11,8 @@ export function normalizeUpdateStatus(raw = {}) {
     snapshotGeneratedAt: raw.snapshot_generated_at || raw.snapshotGeneratedAt || "",
     unavailableRetailers: raw.catalog_availability?.unavailable_retailers || [],
     hasKritikosPrices: raw.has_kritikos_prices ?? null,
+    lastFullRefreshAt: raw.last_full_refresh_at || raw.lastFullRefreshAt || "",
+    partialRefresh: raw.partial_refresh || raw.partialRefresh || null,
     refreshStatus: raw.refresh_status || raw.refreshStatus || "",
     refreshCheckedAt: raw.refresh_checked_at || raw.refreshCheckedAt || "",
     refreshError: raw.refresh_error || raw.refreshError || "",

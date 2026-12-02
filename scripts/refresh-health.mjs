@@ -8,7 +8,7 @@ export function evaluateRefreshHealth(status, meta, {
   if (!Number.isFinite(maxAgeMs) || maxAgeMs <= 0) {
     throw new Error("Catalogue maximum age must be a positive number.");
   }
-  const generatedAt = meta?.generated_at || "";
+  const generatedAt = meta?.partial_refresh?.last_full_refresh_at || meta?.generated_at || "";
   const refreshCheckedAt = status?.refresh_checked_at || "";
   const generatedTime = Date.parse(generatedAt);
   const checkedTime = Date.parse(refreshCheckedAt);
@@ -24,11 +24,12 @@ export function evaluateRefreshHealth(status, meta, {
   // A failure receipt older than the published catalogue is historical.
   if (status?.refresh_status === "failed" && !(checkedTime < generatedTime)) {
     reasons.push(status.refresh_error_code || "refresh_failed");
-  } else if (!["ok", "failed"].includes(status?.refresh_status)) {
+  } else if (!["ok", "partial", "failed"].includes(status?.refresh_status)) {
     reasons.push("refresh_status_unknown");
   }
-  if (status?.refresh_status === "ok"
-    && Date.parse(status.last_successful_refresh_at) > generatedTime) {
+  if ((status?.refresh_status === "partial" &&
+        (!meta?.partial_refresh || status.last_successful_refresh_at !== meta.generated_at)) ||
+      (status?.refresh_status === "ok" && Date.parse(status.last_successful_refresh_at) > generatedTime)) {
     reasons.push("publication_incomplete");
   }
   return {

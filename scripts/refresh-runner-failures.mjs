@@ -6,11 +6,14 @@ export function captureCommandFailure(error, { command, code, signal, stdout = "
 }
 
 export function diagnoseRefreshError(error) {
-  const message = [error?.message, error?.stderr, error?.cause?.message, error?.cause?.code].filter(Boolean).join("\n");
+  const message = [error?.message, error?.stderr, error?.cause?.message, error?.cause?.code,
+    error?.cause?.cause?.message, error?.cause?.cause?.code].filter(Boolean).join("\n");
   const stage = error?.refreshStage || "refresh";
   const source = stage === "source_probe" || stage === "source_fetch";
-  const endpoint = message.match(/(?:https:\/\/api\.posokanei\.gov\.gr)?(\/(?:products\/search|meta\/(?:stats|categories|retailers|category-tree)))(?=[?\s:'"`]|$)/)?.[1];
-  const http = Number(message.match(/returned HTTP (\d{3})/)?.[1]) || null;
+  // A Python traceback can mention an earlier request before the failing endpoint.
+  const reportedHttp = [...message.matchAll(/(\S+) returned HTTP (\d{3})/g)].at(-1);
+  const endpoint = (reportedHttp?.[1] ?? message).match(/(?:https:\/\/api\.posokanei\.gov\.gr)?(\/(?:products(?:\/search)?|meta\/(?:stats|categories|retailers|category-tree)))(?=[?\s:'"`]|$)/)?.[1];
+  const http = Number(reportedHttp?.[2] ?? message.match(/returned HTTP (\d{3})/)?.[1]) || null;
   const timeout = /timed out|timeout|curl(?: exited with|: \()\s*28/i.test(message);
   let code = "refresh_failed";
   let summary = "Catalogue refresh failed; details retained locally.";
@@ -66,6 +69,18 @@ export function diagnoseRefreshError(error) {
 export function describeRefreshError(error) { return diagnoseRefreshError(error).error; }
 export function refreshErrorCode(error) { return diagnoseRefreshError(error).error_code; }
 
+const serviceErrors = new Set(["upstream_http_502", "upstream_http_503", "upstream_http_504"]);
+
+function corroboratedSourceFailure(failures) {
+  const latest = failures.at(-1);
+  if (!latest.endpoint || !serviceErrors.has(latest.error_code)) return "";
+  // tryRefreshHosts records one failure per distinct host, within this run.
+  const matches = failures.filter(f => f.endpoint === latest.endpoint && serviceErrors.has(f.error_code));
+  if (matches.length !== 2) return "";
+  const statuses = [...new Set(matches.map(f => f.error_code.slice(-3)))];
+  return `Likely PosoKanei service problem. Two refresh hosts received HTTP ${statuses.join(" and ")} from ${latest.endpoint} in this run.`;
+}
+
 export async function tryRefreshHosts(hosts, attempt, onFailure) {
   const failures = [];
   for (const [index, host] of [...new Set(hosts)].entries()) {
@@ -74,8 +89,8 @@ export async function tryRefreshHosts(hosts, attempt, onFailure) {
     } catch (error) {
       const failure = diagnoseRefreshError(error);
       failures.push(failure);
-      await onFailure(host, index, error);
-      if (["upstream_http_401", "upstream_http_403", "upstream_http_429"].includes(failure.error_code)) {
+      await onFailure(host, index, error, corroboratedSourceFailure(failures));
+      if (["upstream_http_401", "upstream_http_429"].includes(failure.error_code)) {
         error.refreshDiagnostics = buildRunnerFailure(failures).refreshDiagnostics;
         error.refreshDiagnostics.reason = "upstream-declined";
         throw error;

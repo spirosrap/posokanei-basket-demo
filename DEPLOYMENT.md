@@ -111,6 +111,22 @@ retailers, and categories. The PHP API uses both as a fallback when the upstream
 PosoKanei API rejects server-side requests, so the frontend does not need to
 download the full catalogue on first load.
 
+Both sites link to the primary site's `api/catalogue-archive.php`. After a
+verified primary refresh, the scheduler queues the first direct PosoKanei
+catalogue for each Athens calendar day. It publishes a single ZIP under
+`data/catalogue-archive/YYYY/`, then downloads it to verify the bytes. The PHP
+selector lists the ZIPs on disk. An archive upload failure leaves a pending copy
+on the scheduler. Each scheduled run retries queued ZIPs, including runs where
+the upstream price collection fails.
+
+To add recovered full JSON snapshots from the site's records, or retry queued
+files without collecting prices, run these commands from the refresh checkout.
+
+```sh
+python3 scripts/stage-catalogue-archive.py .cache/catalogue-archive /path/to/catalog.json
+node scripts/refresh-live-catalog.mjs --archive-only
+```
+
 `data/refresh-status.json` records the latest scheduled refresh result. On
 success it stores the new catalogue timestamp; on upstream failure it stores the
 failed attempt time and a short error such as `Upstream returned HTTP 403`.
@@ -295,10 +311,40 @@ the price history, publishes to the configured sites and verifies the public
 files. The homepage download links to this same catalogue, not a separate copy.
 
 Each runner starts at `/meta/stats` with the same client as the crawl.
+If a validated refresh is interrupted during upload, `node scripts/refresh-live-catalog.mjs
+--publish-staged` checks that the staged catalogue and data files share a
+generation, then republishes them without contacting the source. Add
+`--mirror-only` to finish an interrupted mirror upload. The command verifies
+the public files and retries pending daily archive ZIPs.
+On 2026-12-01, GNU Wget 1.21.4 returned HTTP 200 from Dell, HP EliteBook,
+Pop!_OS, Fujitsu Mint, and ThinkBook where curl returned HTTP 403. The
+download-only mode selects `wget` from the remote user's `PATH`. Keep a tested
+copy at `~/.local/bin/wget` on each runner and verify that noninteractive SSH
+finds it before adding that runner to `POSOKANEI_REFRESH_HOSTS`. A 403 from one
+runner now allows the next configured runner to try, while a 429 still stops
+the cycle. Each full download remains subject to the catalogue coverage and
+publication checks.
+If the upstream summary times out or returns a temporary server error, the
+Python downloader still requires fresh categories, retailers and every product
+page. After checking the page totals it can derive counts from the collected
+catalogue. Such counts carry `counts_source: "collected_catalogue"`. A missing
+product page fails the refresh. The third-party archive fallback requires
+`POSOKANEI_ALLOW_ARCHIVE_FALLBACK=1`; leave it unset for direct-source operation.
+
 Only full build runners need a copy of the previous catalogue. Failed runs keep diagnostics for every attempted runner
 (public receipts use ordinal numbers) and do not replace catalogue prices or their
 timestamp. SSH keepalives bound disconnected sessions. The hourly scheduler retries
 normally after access returns; a 403 is not repeatedly retried within a crawl.
+
+When a full collection fails with a transient upstream error, the scheduler can
+read the available unsorted Τρόφιμα pages from the same runner. It updates only
+existing Greek offers matched by product and retailer with a newer source
+timestamp. Other offers keep their saved prices and dates. The published
+catalogue and metadata record the partial observation in `partial_refresh`.
+A successful partial publication has receipt status `partial`. The refresh receipt keeps the last full timestamp in `generated_at` and the
+mixed catalogue generation in `published_at`. A repeat with no newer offers
+leaves the catalogue in place. Daily full-catalogue ZIPs exclude partial updates.
+Run `node scripts/refresh-live-catalog.mjs --food-page` to apply this fallback directly.
 
 Runner diagnostics are appended to `.cache/refresh-runner-diagnostics.jsonl`
 on the scheduler machine (owner-only permissions, never uploaded). Each attempt
@@ -308,6 +354,15 @@ and end with an explicit truncation marker. Failed attempts remain in this journ
 even when a later runner succeeds or a subsequent refresh replaces the public
 status. If the journal cannot be written, the same record goes to the private
 launchd error log. Existing historical generic errors cannot be reconstructed.
+
+Look for `Likely PosoKanei service problem` in the hourly refresh error log or
+the journal's `assessment` field. It appears when two distinct hosts receive
+HTTP 502, 503, or 504 from the same PosoKanei endpoint in one run. At that
+point, pause manual browser and query variations and let the scheduled refresh
+retry. For timeouts alone, check whether the same request works from a separate
+network. A 403 records an access refusal. Confirm catalogue recovery when a
+full refresh passes coverage checks and its new generation is verified on the
+public site.
 
 Public failure receipts contain only runner ordinals, stages, safe error codes
 and summaries, known API endpoints, and exit codes/signals. Source request timeouts

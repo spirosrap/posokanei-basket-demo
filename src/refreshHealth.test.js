@@ -56,3 +56,12 @@ test("recovery clears failures and an older failure receipt is historical", () =
 test("an ok receipt claiming newer prices than the public catalogue fails", () => {
   assert.ok(evaluateRefreshHealth({ ...status, last_successful_refresh_at: "2026-09-21T11:30:00Z" }, meta, { now }).reasons.includes("publication_incomplete"));
 });
+
+
+test("a valid partial publication is recognized while full-catalogue freshness is tracked independently", () => {
+  const full = "2026-09-20T10:00:00Z";
+  const partialMeta = { ...meta, partial_refresh: { last_full_refresh_at: full } };
+  const partialStatus = { ...status, refresh_status: "partial", last_successful_refresh_at: meta.generated_at };
+  assert.deepEqual(evaluateRefreshHealth(partialStatus, partialMeta, { now }).reasons, ["catalog_stale"]);
+  assert.ok(evaluateRefreshHealth({ ...partialStatus, last_successful_refresh_at: full }, partialMeta, { now }).reasons.includes("publication_incomplete"));
+});
