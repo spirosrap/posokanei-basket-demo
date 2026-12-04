@@ -212,7 +212,10 @@ export function annotatePriceChanges(
           if (!isGreekOffer(offer)) return { offer: cleanOffer };
           const id = retailerId(offer);
           const currentPrice = finitePrice(offer?.price);
-          const previousOffer = previousOffers.get(id);
+          const saved = previousOffers.get(id);
+          // A former storefront override cannot establish a PosoKanei price change.
+          const previousOffer = saved?.source_kind === "retailer_storefront" || saved?.storefront_observation
+            ? undefined : saved;
           const previousPrice = finitePrice(previousOffer?.price);
           if (!id || currentPrice === null || previousPrice === null) {
             return { offer: cleanOffer, id, currentPrice, previousOffer };

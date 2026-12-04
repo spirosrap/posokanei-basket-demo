@@ -6,33 +6,30 @@ function finiteNumber(value) {
   return Number.isFinite(number) ? number : null;
 }
 
-function compactPrice(entry) {
+function compactPrice(entry, unitPrices, quantity) {
   if (!entry || typeof entry !== "object") return null;
   const retailer = String(entry.retailer || entry.retailer_id || "").toLowerCase();
   const price = finiteNumber(entry.price ?? entry.final_price ?? entry.value);
   if (!retailer || price === null) return null;
   const unitPrice = finiteNumber(entry.price_normalized ?? entry.unit_price);
+  if (unitPrice !== null) unitPrices.push(unitPrice);
+  // Keep the source rate whenever the compact catalogue cannot reproduce it exactly.
+  const derivedUnitPrice = quantity > 0 ? price / quantity : null;
   return {
     retailer,
     price,
-    ...(unitPrice !== null ? { price_normalized: unitPrice } : {}),
+    ...(unitPrice > 0 && unitPrice !== derivedUnitPrice ? { price_normalized: unitPrice } : {}),
     ...(entry.price_change ? { price_change: entry.price_change } : {}),
   };
 }
 
 function compactProduct(product) {
-  const retailerPricesWithUnits = (product.retailer_prices || product.prices || [])
+  const unitPrices = [];
+  const retailerPrices = (product.retailer_prices || product.prices || [])
     .filter((entry) => String(entry?.country || "GR").toUpperCase() === "GR")
-    .map(compactPrice)
+    .map(entry => compactPrice(entry, unitPrices, product.unit_quantity))
     .filter(Boolean);
-  const retailerPrices = retailerPricesWithUnits.map((entry) => {
-    const { price_normalized: _derivedUnitPrice, ...compactEntry } = entry;
-    return compactEntry;
-  });
   const prices = retailerPrices.map((entry) => entry.price);
-  const unitPrices = retailerPricesWithUnits
-    .map((entry) => entry.price_normalized)
-    .filter((value) => Number.isFinite(value));
 
   return {
     id: product.id,

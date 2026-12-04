@@ -5,6 +5,35 @@ export function canUseFirefoxFallback(code) {
     "upstream_http_504", "upstream_timeout", "upstream_connection_failed"].includes(code);
 }
 
+const countryOf = offer => String(offer.country || "GR").toUpperCase();
+const offerKey = offer => countryOf(offer) + "/" + offer.retailer;
+
+// Publication uses the prices and source timestamps from this PosoKanei observation.
+export function validatePosokaneiCatalogue(snapshot, previousGeneratedAt, now = Date.now()) {
+  const observed = Date.parse(snapshot.generated_at);
+  if (snapshot.source !== "https://api.posokanei.gov.gr" || !Array.isArray(snapshot.products) ||
+      !Number.isFinite(observed) || observed > now + 60000 ||
+      (previousGeneratedAt && !(observed > Date.parse(previousGeneratedAt)))) {
+    throw Error("Invalid PosoKanei catalogue source or observation time");
+  }
+  if (snapshot.partial_refresh?.source_kind === "retailer_storefront") {
+    throw Error("Cannot publish a retailer storefront refresh");
+  }
+  for (const product of snapshot.products) {
+    const keys = new Set();
+    for (const offer of product.retailer_prices) {
+      const key = offerKey(offer);
+      const time = sourceTime(offer.last_updated);
+      if (offer.source_kind === "retailer_storefront" || offer.storefront_observation ||
+          !offer.retailer || keys.has(key) || !Number.isFinite(time) || time > observed + 86400000 ||
+          !Number.isFinite(offer.price) || offer.price <= 0) {
+        throw Error("Invalid PosoKanei offer for " + product.id + "/" + key);
+      }
+      keys.add(key);
+    }
+  }
+}
+
 // Preserve newer observations for the same pack, including prices checked directly at the retailer.
 export function reconcileFullCatalogue(snapshot, previous, now = Date.now()) {
   const before = new Map(previous.products.map(p => [p.id, p]));

@@ -57,4 +57,5 @@ export async function writeSnapshotFiles(rawSnapshot, previousSnapshot, {
   console.log(
     `Price changes: ${priceChangeStats.new_changes} new, ${priceChangeStats.active_offers} active across ${priceChangeStats.products_with_recent_changes} products`,
   );
+  return snapshot;
 }

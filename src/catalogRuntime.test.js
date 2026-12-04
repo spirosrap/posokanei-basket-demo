@@ -3,6 +3,14 @@ import test from "node:test";
 import { createRuntimeCatalog } from "../scripts/catalog-runtime.mjs";
 import { normalizeProduct } from "./posokaneiApi.js";
 
+test("compact and detail views use the same PosoKanei unit price at a rounding boundary", () => {
+  const product = { id: "shower-gel", name: "400 ml", unit: "L", unit_quantity: 0.4,
+    retailer_prices: [{ retailer: "shop", price: 2.39, price_normalized: 5.97 }] };
+  const [compact] = createRuntimeCatalog({ products: [product] }).products;
+  assert.equal(normalizeProduct(compact).unitPrices.shop, 5.97);
+  assert.equal(normalizeProduct(product).unitPrices.shop, 5.97);
+});
+
 test("runtime catalogue keeps shopping fields and removes unused payload", () => {
   const runtime = createRuntimeCatalog({
     generated_at: "2026-07-16T12:00:00.000Z",

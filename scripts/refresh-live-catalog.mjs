@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
@@ -25,9 +25,7 @@ import { writeProductDetailsJsonl } from "./catalog-details.mjs";
 import { writeCatalogHealthSnapshot } from "./catalog-health.mjs";
 import { resolveRefreshOutputPaths } from "./refresh-output-paths.mjs";
 import { isPublishedPartialReceipt, mergeFoodPages } from "./partial-catalog.mjs";
-import { retailerRecheck, recheckTimesAdvance } from "./retailer-recheck.mjs";
-import { canUseFirefoxFallback, reconcileFullCatalogue } from "./reconcile-full-catalog.mjs";
-import { buildArchiveFallback } from "./archive-fallback.mjs";
+import { canUseFirefoxFallback, validatePosokaneiCatalogue } from "./reconcile-full-catalog.mjs";
 import { prepareRetailerOutage } from "./retailer-outage.mjs";
 import { writeRuntimeCatalog } from "./catalog-runtime.mjs";
 import { writeCatalogBootstrap } from "./catalog-bootstrap.mjs";
@@ -80,13 +78,11 @@ const {
 });
 const ftpTargets = buildFtpTargets();
 const primaryTarget = ftpTargets[0];
-const retailerDatabase = process.env.POSOKANEI_RETAILER_DATABASE;
 const remoteRefreshHost = process.env.POSOKANEI_REFRESH_HOST || "";
 const remoteRefreshHosts = parseRefreshHosts(
   process.env.POSOKANEI_REFRESH_HOSTS || remoteRefreshHost,
 );
 const downloadOnlyHosts = new Set(parseRefreshHosts(process.env.POSOKANEI_DOWNLOAD_ONLY_HOSTS || ""));
-const guardedSourceCodes = new Set(["catalog_coverage_degraded", "catalog_contraction_blocked"]);
 const transientSourceCodes = new Set([
   "upstream_timeout", "upstream_http_500", "upstream_http_502", "upstream_http_503", "upstream_http_504",
 ]);
@@ -222,6 +218,7 @@ async function publishStagedCatalogue() {
       !Number.isFinite(Date.parse(generatedAt))) {
     throw new Error("Staged catalogue is incomplete or has an unverified source.");
   }
+  validatePosokaneiCatalogue(snapshot);
   for (const file of [metaPath, runtimePath, bootstrapPath, catalogHealthPath,
     priceChangesJsonPath, priceChangesPreviewPath, refreshStatusPath]) {
     const data = JSON.parse(await readFile(file, "utf8"));
@@ -356,8 +353,7 @@ async function refreshCatalog() {
         }).catch(error => { error.refreshStage = "source_fetch"; throw error; });
       }
     } catch (error) {
-      const rechecked = await recoverSourceFailure(error, previousSnapshotPath);
-      if (rechecked) return;
+      await recoverSourceFailure(error, previousSnapshotPath);
     }
   }
 
@@ -366,21 +362,18 @@ async function refreshCatalog() {
   if (fullCatalogueOnly && candidate.partial_refresh) {
     throw new Error("The publisher requires a full catalogue. The source returned a partial snapshot.");
   }
+  validatePosokaneiCatalogue(candidate, previousSnapshot.generated_at);
   let snapshot = candidate;
   if (!candidate.partial_refresh) {
-    try {
-      if (!Array.isArray(candidate.products) || candidate.products.length < minimumProducts) {
-        throw Object.assign(new Error(`Snapshot guard failed: expected at least ${minimumProducts} products.`),
-          { code: "catalog_contraction_blocked" });
-      }
-      const prepared = prepareRetailerOutage(previousSnapshot, candidate, { fullCatalogueOnly });
-      await verifyCatalogPublication(previousSnapshotPath, candidate, prepared.comparisonPrevious);
-      snapshot = prepared.snapshot;
-    } catch (error) {
-      if (fullCatalogueOnly || !retailerDatabase || !guardedSourceCodes.has(error.code)) throw error;
-      if (await recoverSourceFailure(error, previousSnapshotPath)) return;
-      snapshot = JSON.parse(await readFile(snapshotPath, "utf8"));
+    if (!Array.isArray(candidate.products) || candidate.products.length < minimumProducts) {
+      throw Object.assign(new Error(`Snapshot guard failed: expected at least ${minimumProducts} products.`),
+        { code: "catalog_contraction_blocked" });
     }
+    const prepared = prepareRetailerOutage(previousSnapshot, candidate, { fullCatalogueOnly });
+    await verifyCatalogPublication(previousSnapshotPath, candidate, prepared.comparisonPrevious);
+    snapshot = prepared.snapshot;
+    snapshot.comparison_base_generated_at = previousSnapshot.generated_at;
+    snapshot = await writeSnapshotFiles(snapshot, previousSnapshot, snapshotOutputFiles());
   }
   if (!Array.isArray(snapshot.products) || snapshot.products.length < minimumProducts) {
     throw new Error(`Snapshot guard failed: expected at least ${minimumProducts} products.`);
@@ -610,7 +603,7 @@ async function buildSnapshotOnRemoteHosts(hosts, previousSnapshotPath) {
   const runId = `${new Date().toISOString()}-${process.pid}`;
   return tryRefreshHosts(hosts, async (host, index) => {
     console.log(`Building catalogue snapshot on ${host}...`);
-    if (downloadOnlyHosts.has("*") || downloadOnlyHosts.has(host)) await buildOnDownloadOnlyHost(host, previousSnapshotPath);
+    if (downloadOnlyHosts.has("*") || downloadOnlyHosts.has(host)) await buildOnDownloadOnlyHost(host);
     else await buildSnapshotOnRemoteHost(host, previousSnapshotPath);
     catalogueSourceHost = host;
     await saveRunnerDiagnostic({ run_id: runId, runner: index + 1, host, status: "ok", observed_at: new Date().toISOString() });
@@ -623,7 +616,7 @@ async function buildSnapshotOnRemoteHosts(hosts, previousSnapshotPath) {
     }
     await saveRunnerDiagnostic(record);
     console.error(`Refresh runner ${host} failed: ${describeRefreshError(error)}`);
-  }, { stopOnUpstreamFailure: fullCatalogueOnly || Boolean(retailerDatabase) });
+  }, { stopOnUpstreamFailure: fullCatalogueOnly || Boolean(process.env.POSOKANEI_FIREFOX_FALLBACK_HOST) });
 }
 
 async function downloadOnHost(host, foodPage = false, firefox = false) {
@@ -648,8 +641,8 @@ async function downloadOnHost(host, foodPage = false, firefox = false) {
     child.stdin.end(script);
   });
   const raw = JSON.parse(gunzipSync(packed, { maxOutputLength: 256 * 1024 * 1024 }));
-  if (firefox) {
-    const evidence = resolve(dirname(snapshotPath), "last-firefox-source.json.gz");
+  if (!foodPage) {
+    const evidence = resolve(dirname(snapshotPath), firefox ? "last-firefox-source.json.gz" : "last-direct-source.json.gz");
     await mkdir(dirname(evidence), { recursive: true });
     await writeFile(evidence + ".tmp", packed);
     await rename(evidence + ".tmp", evidence);
@@ -670,60 +663,11 @@ async function recoverSourceFailure(error, previousSnapshotPath) {
   const browserHost = process.env.POSOKANEI_FIREFOX_FALLBACK_HOST;
   if (browserHost && canUseFirefoxFallback(code)) {
     console.log(`Usual catalogue download failed (${code}); collecting the full catalogue in regular Firefox.`);
-    await buildOnDownloadOnlyHost(browserHost, previousSnapshotPath, code);
+    await buildOnDownloadOnlyHost(browserHost, code);
     catalogueSourceHost = browserHost;
     return;
   }
-  if (process.env.POSOKANEI_ALLOW_ARCHIVE_FALLBACK === "1" &&
-      ["upstream_http_403", "refresh_runners_failed"].includes(code)) {
-    try {
-      await buildArchiveFallback(previousSnapshotPath, snapshotOutputFiles());
-      return;
-    } catch (archiveError) {
-      console.error(`Daily archive unavailable: ${archiveError.message}`);
-    }
-  }
   if (fullCatalogueOnly) throw error;
-  if (retailerDatabase && (code.startsWith("upstream_") || code === "refresh_runners_failed" || guardedSourceCodes.has(code))) {
-    const dir = await mkdtemp(resolve(dirname(previousSnapshotCachePath), "retailer-refresh-"));
-    let receipt;
-    try {
-      const file = resolve(dir, "catalog.json");
-      const previous = JSON.parse(await readFile(previousSnapshotPath, "utf8"));
-      let priorReceipt;
-      let priorArgs = [];
-      if (previous.partial_refresh?.source_kind === "retailer_storefront") {
-        priorReceipt = await fetchPublicJson(publicCatalogUrl.replace(/catalog\.json$/, "refresh-status.json"));
-        if (isPublishedPartialReceipt(priorReceipt, previous) && priorReceipt.retailer_recheck) {
-          const priorFile = resolve(dir, "retailer-check.json");
-          await writeFile(priorFile, JSON.stringify(priorReceipt.retailer_recheck));
-          priorArgs = ["--previous-check", priorFile];
-        }
-      }
-      await run(process.env.POSOKANEI_RETAILER_PYTHON || "python3", [
-        resolve(projectRoot, "scripts/verified-retailer-refresh.py"), previousSnapshotPath, retailerDatabase, file, ...priorArgs,
-      ], { env: { ...process.env, PYTHONPATH: process.env.POSOKANEI_PRICEFEED_SRC || process.env.PYTHONPATH || "" } });
-      const merged = JSON.parse(await readFile(file, "utf8"));
-      merged.partial_refresh.full_refresh_error_code = code;
-      const recheck = retailerRecheck(previous, merged);
-      if (recheck && isPublishedPartialReceipt(priorReceipt, previous)) {
-        receipt = { status: "partial", checked_at: new Date().toISOString(), generated_at: previous.partial_refresh.last_full_refresh_at,
-          published_at: previous.generated_at, partial_refresh: previous.partial_refresh, retailer_recheck: recheck,
-          full_refresh_error_code: code, product_count: previous.products.length, retry_after_seconds: 3600 };
-      } else {
-        await writeSnapshotFiles(merged, previous, snapshotOutputFiles());
-        return;
-      }
-    } catch (retailerError) {
-      console.error(`Verified retailer fallback unavailable: ${retailerError.message}`);
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-    if (receipt) {
-      await publishRetailerRecheck(receipt);
-      return true;
-    }
-  }
   const transient = error.refreshDiagnostics?.runners?.find(r => transientSourceCodes.has(r.error_code));
   if (!transient && !transientSourceCodes.has(code)) throw error;
   try {
@@ -732,40 +676,6 @@ async function recoverSourceFailure(error, previousSnapshotPath) {
     console.error(`Food-page fallback unavailable: ${foodError.message}`);
     throw error;
   }
-}
-
-async function publishRetailerRecheck(receipt) {
-  const path = refreshStatusPath + ".recheck";
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, JSON.stringify(receipt) + "\n");
-  if (uploadEnabled) {
-    for (const target of ftpTargets) {
-      try {
-        const url = target.publicCatalogUrl || publicDataUrl(target, "catalog.json");
-        const statusUrl = url.replace(/catalog\.json$/, "refresh-status.json");
-        const [meta, previous] = await Promise.all([
-          fetchPublicJson(url.replace(/catalog\.json$/, "catalog-meta.json")), fetchPublicJson(statusUrl),
-        ]);
-        if (!isPublishedPartialReceipt(receipt, meta) || !isPublishedPartialReceipt(previous, meta)) {
-          throw new Error("The published catalogue and receipt do not match the retailer check.");
-        }
-        if (previous.retailer_recheck && !recheckTimesAdvance(previous.retailer_recheck, receipt.retailer_recheck)) {
-          console.log("No newer retailer observations for this receipt.");
-          continue;
-        }
-        await publishDataFile(path, "refresh-status.json", target, await readTargetPassword(target));
-        const live = await fetchPublicJson(statusUrl);
-        if (live.checked_at !== receipt.checked_at || !isPublishedPartialReceipt(live, meta) ||
-            JSON.stringify(live.retailer_recheck) !== JSON.stringify(receipt.retailer_recheck)) {
-          throw new Error("Public retailer check receipt did not match the new observations.");
-        }
-      } catch (error) {
-        if (target.required) throw error;
-        console.error(`Optional mirror retailer check failed: ${error.message}`);
-      }
-    }
-  }
-  console.log(`Retailer check: ${receipt.retailer_recheck.matched_offers} confirmed prices, zero changes, ${(await stat(path)).size} receipt bytes.`);
 }
 
 async function buildFoodPageFallback(host, previousSnapshotPath) {
@@ -778,15 +688,12 @@ async function buildFoodPageFallback(host, previousSnapshotPath) {
   await writeSnapshotFiles(merged, previous, snapshotOutputFiles());
 }
 
-async function buildOnDownloadOnlyHost(host, previousSnapshotPath, fallbackReason = "") {
+async function buildOnDownloadOnlyHost(host, fallbackReason = "") {
   const raw = await downloadOnHost(host, false, Boolean(fallbackReason));
   raw.collection_method = fallbackReason ? "firefox_fallback" : "direct_api";
-  const previous = JSON.parse(await readFile(previousSnapshotPath, "utf8"));
-  if (fallbackReason) {
-    raw.fallback_reason = fallbackReason;
-    raw.comparison_base_generated_at = previous.generated_at;
-  }
-  await writeSnapshotFiles(reconcileFullCatalogue(raw, previous), previous, snapshotOutputFiles());
+  if (fallbackReason) raw.fallback_reason = fallbackReason;
+  await mkdir(dirname(snapshotPath), { recursive: true });
+  await writeFile(snapshotPath, JSON.stringify(raw));
   prepareDownloadHostImages = true;
 }
 
@@ -1058,7 +965,7 @@ async function preparePreviousSnapshot() {
   }
 
   const validatorPath = previousSnapshotCachePath + ".validator";
-  const validator = retailerDatabase && await readJsonIfPresent(validatorPath);
+  const validator = await readJsonIfPresent(validatorPath);
   let etag;
   if (validator?.url === publicCatalogUrl && validator.etag) {
     const cached = await readSnapshotCandidate(previousSnapshotCachePath);
@@ -1083,7 +990,7 @@ async function preparePreviousSnapshot() {
       const raw = await response.text();
       const snapshot = parseSnapshotCandidate(raw);
       await writeFile(previousSnapshotCachePath, raw, "utf8");
-      if (retailerDatabase && response.headers.get("etag")) {
+      if (response.headers.get("etag")) {
         await writeJsonState(validatorPath, { url: publicCatalogUrl, etag: response.headers.get("etag"),
           sha256: createHash("sha256").update(raw).digest("hex") }).catch(() => {});
       }

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { collectGreekCatalogue } from "../scripts/download-firefox-catalog.mjs";
-import { canUseFirefoxFallback, reconcileFullCatalogue } from "../scripts/reconcile-full-catalog.mjs";
+import { canUseFirefoxFallback, reconcileFullCatalogue, validatePosokaneiCatalogue } from "../scripts/reconcile-full-catalog.mjs";
+import { annotatePriceChanges } from "../scripts/price-change-history.mjs";
 
 const offer = (price = 2, time = "2026-12-04T00:00:00") => ({ retailer: "shop", country: "GR", price, last_updated: time });
 const product = (id, entry = offer()) => ({ id, name: id, unit: "kg", unit_quantity: 1, category_ids: ["food"], retailer_prices: [entry] });
@@ -49,4 +50,25 @@ test("equal-time price conflicts are held while a newly observed retailer is inc
   assert.deepEqual(result.products[0].retailer_prices, [original, addition]);
   assert.equal(result.products[0].price_stats.min_price, 2);
   assert.equal(result.products[0].price_stats.max_price, 4);
+});
+
+test("a later PosoKanei collection supplies every displayed price even at the same offer timestamp", () => {
+  const generated = "2026-12-04T18:00:00Z";
+  const previous = { generated_at: "2026-12-04T17:00:00Z", products: [
+    product("a", { ...offer(9, "2026-12-04T15:00:00"), source_kind: "retailer_storefront" }),
+    product("b", offer(3)),
+  ] };
+  for (const collection_method of ["direct_api", "firefox_fallback"]) {
+    const current = { generated_at: generated, source: "https://api.posokanei.gov.gr",
+      collection_method, products: [product("a", offer(2)), product("b", offer(2))] };
+    validatePosokaneiCatalogue(current, previous.generated_at, Date.parse(generated));
+    const { snapshot } = annotatePriceChanges(current, previous);
+    assert.deepEqual(snapshot.products[0].retailer_prices, [offer(2)]);
+    const revised = snapshot.products[1].retailer_prices[0];
+    assert.equal(revised.price, 2);
+    assert.equal(revised.last_updated, offer().last_updated);
+    assert.equal(revised.price_change.previous_price, 3);
+    assert.throws(() => validatePosokaneiCatalogue({ ...current, products: previous.products }, previous.generated_at, Date.parse(generated)), /Invalid PosoKanei offer/);
+    assert.throws(() => validatePosokaneiCatalogue(current, generated, Date.parse(generated)), /observation time/);
+  }
 });

@@ -328,8 +328,7 @@ If the upstream summary times out or returns a temporary server error, the
 Python downloader still requires fresh categories, retailers and every product
 page. After checking the page totals it can derive counts from the collected
 catalogue. Such counts carry `counts_source: "collected_catalogue"`. A missing
-product page fails the refresh. The third-party archive fallback requires
-`POSOKANEI_ALLOW_ARCHIVE_FALLBACK=1`; leave it unset for direct-source operation.
+product page fails the refresh. The hourly publisher takes prices from PosoKanei.
 
 Only full build runners need a copy of the previous catalogue. Failed runs keep diagnostics for every attempted runner
 (public receipts use ordinal numbers) and do not replace catalogue prices or their
@@ -475,14 +474,8 @@ resolve this condition. The existing hourly refresh handles isolation and recove
 
 The hourly job tries the usual downloader first. Set `POSOKANEI_FIREFOX_FALLBACK_HOST=dell-pc` to enable the agreed full-catalogue fallback after an upstream 403, temporary server error or connection failure. A rate limit ends the attempt. The Linux runner needs Node with native WebSocket support, Sway and regular Firefox. A user-local Firefox installation can be placed at `~/.local/share/kalathitimon-firefox/current/firefox`. Each run opens a fresh profile on a temporary Wayland display, reads one page at a time, and checks product IDs, category totals, retailer keys, prices and source timestamps. A failed browser read leaves the last published catalogue in place.
 
-The published catalogue, health and refresh receipt record `collection_method` as `direct_api` or `firefox_fallback`. A Firefox receipt includes the direct failure code in `fallback_reason`. The runner saves the most recent complete, unmerged Firefox response set as `last-firefox-source.json.gz` alongside the staged catalogue. The catalogue process uses no model tokens. A Firefox run can update prices on existing daily bargains and skips AI selection of new bargains.
+The published catalogue, health and refresh receipt record `collection_method` as `direct_api` or `firefox_fallback`. A Firefox receipt includes the direct failure code in `fallback_reason`. The download-only runner saves each method’s most recent complete source catalogue alongside the staged files in `last-direct-source.json.gz` or `last-firefox-source.json.gz`. The catalogue process uses no model tokens. A Firefox run can update prices on existing daily bargains and skips AI selection of new bargains.
 
-### Hourly retailer fallback
+### Published price source
 
-On the refresh host, set `POSOKANEI_RETAILER_DATABASE` to the independent hourly collector’s SQLite database and `POSOKANEI_PRICEFEED_SRC` to its Python source directory. The interpreter and optional pickup browser settings are in `.env.example`. The hourly job tries the full feed first. With this fallback enabled, an upstream refusal or service error triggers the retailer check immediately.
-
-The job joins the latest completed snapshot for each retailer against `config/verified-retailer-matches.csv`. A review binds one retailer SKU and exact pack to one existing Greek catalogue offer. A changed source identity, an unavailable pack or an observation over 90 minutes old is ineligible. The supplemental AB list is capped at two batches. A changed price requires matching single-pack prices at two named pickup stores. Each hour the job can check up to four new AB differences across Athens, Patras and Thessaloniki. The independent Market In and Halkiadakis snapshots currently provide one storefront context each. Their matching prices count as confirmations and any new difference stays pending. The Halkiadakis coffee SKU 759 stays outside the fallback.
-
-A published partial receipt records per-retailer coverage, changed amounts, and the last full refresh. Only covered offers receive new observation times. A successful full feed takes the usual full-publication path on the next check.
-
-When exactly the same published offers are checked again at unchanged prices on the same Athens date, the job uploads only `data/refresh-status.json`. Its `retailer_recheck.observations` groups exact product IDs by retailer and observation time. The catalogue generation and last full-refresh timestamp retain their original values. A change in price, verified coverage or calendar day uses normal catalogue publication.
+The publisher takes each current offer’s price, pack and source timestamp from the latest complete PosoKanei response. This applies to both the usual download and the Firefox fallback, including revisions with an unchanged per-offer timestamp. Retailer-site checks are independent audits. When migrating a catalogue that contains a retailer-site observation, the next complete refresh replaces it and starts that offer’s PosoKanei price history from the feed. With full-catalogue mode enabled, a failed fetch on both routes leaves the last successful catalogue available.
