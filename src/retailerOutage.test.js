@@ -20,6 +20,17 @@ function fixture({ missing = false, otherCount = 800, date = "2026-09-28T09:00:0
     coverage: { root_categories: [{ category_id: "food", product_count: products.length }] } };
 }
 
+test("full-only refresh requires each previously priced retailer while accepting an existing outage", () => {
+  const previous = fixture();
+  const candidate = fixture({ missing: true, date: "2026-09-28T10:00:00Z" });
+  const options = { fullCatalogueOnly: true };
+  assert.throws(() => prepareRetailerOutage(previous, candidate, options), { code: "catalog_coverage_degraded" });
+  const published = prepareRetailerOutage(previous, candidate).snapshot;
+  const next = { ...candidate, generated_at: "2026-09-28T11:00:00Z" };
+  assert.deepEqual(prepareRetailerOutage(published, next, options).snapshot.availability, published.availability);
+  assert.equal(prepareRetailerOutage(published, previous, options).snapshot, previous);
+});
+
 test("isolates one missing feed without retaining any price or removing saved product IDs", () => {
   const previous = fixture();
   const candidate = fixture({ missing: true, date: "2026-09-28T10:00:00Z" });

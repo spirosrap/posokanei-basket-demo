@@ -81,7 +81,7 @@ function corroboratedSourceFailure(failures) {
   return `Likely PosoKanei service problem. Two refresh hosts received HTTP ${statuses.join(" and ")} from ${latest.endpoint} in this run.`;
 }
 
-export async function tryRefreshHosts(hosts, attempt, onFailure, { retailerFallback = false } = {}) {
+export async function tryRefreshHosts(hosts, attempt, onFailure, { retailerFallback = false, stopOnUpstreamFailure = retailerFallback } = {}) {
   const failures = [];
   for (const [index, host] of [...new Set(hosts)].entries()) {
     try {
@@ -91,7 +91,7 @@ export async function tryRefreshHosts(hosts, attempt, onFailure, { retailerFallb
       failures.push(failure);
       await onFailure(host, index, error, corroboratedSourceFailure(failures));
       if (["upstream_http_401", "upstream_http_429"].includes(failure.error_code) ||
-          (retailerFallback && failure.error_code.startsWith("upstream_"))) {
+          (stopOnUpstreamFailure && failure.error_code.startsWith("upstream_"))) {
         error.refreshDiagnostics = buildRunnerFailure(failures).refreshDiagnostics;
         error.refreshDiagnostics.reason = ["upstream_http_401", "upstream_http_403", "upstream_http_429"].includes(failure.error_code)
           ? "upstream-declined" : "upstream-unavailable";

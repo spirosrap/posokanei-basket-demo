@@ -48,6 +48,10 @@ const publishStaged = process.argv.includes("--publish-staged");
 const mirrorOnly = process.argv.includes("--mirror-only");
 const archiveSpool = resolve(projectRoot, ".cache/catalogue-archive");
 const foodPageOnly = process.argv.includes("--food-page");
+const fullCatalogueOnly = process.env.POSOKANEI_FULL_CATALOGUE_ONLY === "1";
+if (fullCatalogueOnly && foodPageOnly) {
+  throw new Error("The publisher requires a full catalogue. Food-page refresh is disabled.");
+}
 const compressionOnly = process.argv.includes("--compression-only");
 const imagesOnly = process.argv.includes("--images-only");
 const fullRefresh = !compressionOnly && !imagesOnly && !archiveOnly && !publishStaged;
@@ -208,6 +212,9 @@ async function publishPendingArchive() {
 async function publishStagedCatalogue() {
   if (!uploadEnabled) throw new Error("--publish-staged requires uploads to be enabled.");
   const snapshot = JSON.parse(await readFile(snapshotPath, "utf8"));
+  if (fullCatalogueOnly && snapshot.partial_refresh) {
+    throw new Error("The publisher requires a full catalogue. The staged catalogue is partial.");
+  }
   const generatedAt = snapshot.generated_at;
   if (snapshot.source !== "https://api.posokanei.gov.gr" ||
       !Array.isArray(snapshot.products) || snapshot.products.length < minimumProducts ||
@@ -355,6 +362,9 @@ async function refreshCatalog() {
 
   const previousSnapshot = JSON.parse(await readFile(previousSnapshotPath, "utf8"));
   const candidate = JSON.parse(await readFile(snapshotPath, "utf8"));
+  if (fullCatalogueOnly && candidate.partial_refresh) {
+    throw new Error("The publisher requires a full catalogue. The source returned a partial snapshot.");
+  }
   let snapshot = candidate;
   if (!candidate.partial_refresh) {
     try {
@@ -362,11 +372,11 @@ async function refreshCatalog() {
         throw Object.assign(new Error(`Snapshot guard failed: expected at least ${minimumProducts} products.`),
           { code: "catalog_contraction_blocked" });
       }
-      const prepared = prepareRetailerOutage(previousSnapshot, candidate);
+      const prepared = prepareRetailerOutage(previousSnapshot, candidate, { fullCatalogueOnly });
       await verifyCatalogPublication(previousSnapshotPath, candidate, prepared.comparisonPrevious);
       snapshot = prepared.snapshot;
     } catch (error) {
-      if (!retailerDatabase || !guardedSourceCodes.has(error.code)) throw error;
+      if (fullCatalogueOnly || !retailerDatabase || !guardedSourceCodes.has(error.code)) throw error;
       if (await recoverSourceFailure(error, previousSnapshotPath)) return;
       snapshot = JSON.parse(await readFile(snapshotPath, "utf8"));
     }
@@ -609,7 +619,7 @@ async function buildSnapshotOnRemoteHosts(hosts, previousSnapshotPath) {
     }
     await saveRunnerDiagnostic(record);
     console.error(`Refresh runner ${host} failed: ${describeRefreshError(error)}`);
-  }, { retailerFallback: Boolean(retailerDatabase) });
+  }, { stopOnUpstreamFailure: fullCatalogueOnly || Boolean(retailerDatabase) });
 }
 
 async function downloadOnHost(host, foodPage = false) {
@@ -654,6 +664,7 @@ async function recoverSourceFailure(error, previousSnapshotPath) {
       console.error(`Daily archive unavailable: ${archiveError.message}`);
     }
   }
+  if (fullCatalogueOnly) throw error;
   if (retailerDatabase && (code.startsWith("upstream_") || code === "refresh_runners_failed" || guardedSourceCodes.has(code))) {
     const dir = await mkdtemp(resolve(dirname(previousSnapshotCachePath), "retailer-refresh-"));
     let receipt;

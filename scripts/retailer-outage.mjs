@@ -6,7 +6,7 @@ const retailerId = (offer) => String(offer.retailer || offer.retailer_id || "").
 
 // A single missing feed must not freeze every other chain. Its prices are never
 // carried forward: only product identities survive, so saved baskets remain intact.
-export function prepareRetailerOutage(previous, candidate) {
+export function prepareRetailerOutage(previous, candidate, { fullCatalogueOnly = false } = {}) {
   const before = buildCatalogCoverageProfile(previous);
   const after = buildCatalogCoverageProfile(candidate);
   const priorOutages = previous.availability?.unavailable_retailers || [];
@@ -15,6 +15,13 @@ export function prepareRetailerOutage(previous, candidate) {
     referenceCounts.set(row.id, { ...row, product_count: row.previous_count });
   }
   const nextCounts = new Map(after.retailers.map((row) => [row.id, row.product_count]));
+  if (fullCatalogueOnly) {
+    const lost = before.retailers.filter((row) => row.product_count > 0 && !nextCounts.get(row.id));
+    if (lost.length) {
+      throw Object.assign(new Error(`Full catalogue is missing retailer prices for ${lost.map((row) => row.name || row.id).join(", ")}.`),
+        { code: "catalog_coverage_degraded" });
+    }
+  }
   // Partial reappearance is not proof of recovery. Keep the last published state
   // until the returning feed meets the normal 20% retailer coverage threshold.
   for (const row of priorOutages) {
