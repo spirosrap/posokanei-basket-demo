@@ -59,6 +59,11 @@ if (
   process.exit(0);
 }
 
+if (process.env.POSOKANEI_BARGAIN_REFRESH_ONLY === "1") {
+  console.log("No same-day bargain set to refresh.");
+  process.exit(0);
+}
+
 if (!force && previousAttempt?.date === today) {
   console.log(`Daily bargain AI attempt already made for ${today}; keeping the previous set.`);
   process.exit(0);

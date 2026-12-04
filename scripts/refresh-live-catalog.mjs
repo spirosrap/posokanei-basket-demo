@@ -26,6 +26,7 @@ import { writeCatalogHealthSnapshot } from "./catalog-health.mjs";
 import { resolveRefreshOutputPaths } from "./refresh-output-paths.mjs";
 import { isPublishedPartialReceipt, mergeFoodPages } from "./partial-catalog.mjs";
 import { retailerRecheck, recheckTimesAdvance } from "./retailer-recheck.mjs";
+import { canUseFirefoxFallback, reconcileFullCatalogue } from "./reconcile-full-catalog.mjs";
 import { buildArchiveFallback } from "./archive-fallback.mjs";
 import { prepareRetailerOutage } from "./retailer-outage.mjs";
 import { writeRuntimeCatalog } from "./catalog-runtime.mjs";
@@ -395,7 +396,7 @@ async function refreshCatalog() {
     await writeFile(snapshotPath, `${JSON.stringify(snapshot)}\n`);
     await writeFile(metaPath, `${JSON.stringify(metadata)}\n`);
     await writeCatalogBootstrap(await writeRuntimeCatalog(snapshot, runtimePath), bootstrapPath);
-    console.log(`Partial publication: ${snapshot.availability.unavailable_retailers.map((r) => r.name).join(", ")} has no current prices; ${snapshot.availability.retained_unpriced_products} product identities retained without prices.`);
+    console.log(`Catalogue availability: ${snapshot.availability.unavailable_retailers.map((r) => r.name).join(", ")} has no current prices; ${snapshot.availability.retained_unpriced_products} product identities retained without prices.`);
   }
   const catalogHealth = await writeCatalogHealthSnapshot(
     snapshot,
@@ -420,6 +421,7 @@ async function refreshCatalog() {
     await runNodeScript("scripts/generate-daily-bargain.mjs", {
       POSOKANEI_BARGAIN_CATALOG: snapshotPath,
       POSOKANEI_BARGAIN_OUT: dailyBargainPath,
+      ...(snapshot.collection_method === "firefox_fallback" ? { POSOKANEI_BARGAIN_REFRESH_ONLY: "1" } : {}),
     });
   } catch (error) {
     console.error(`Daily bargain generation failed; keeping the previous pick: ${error.message}`);
@@ -433,6 +435,8 @@ async function refreshCatalog() {
     generated_at: partial?.last_full_refresh_at || snapshot.generated_at,
     ...(partial ? { published_at: snapshot.generated_at, partial_refresh: partial } : {}),
     product_count: productCount,
+    ...(snapshot.collection_method && !partial ? { collection_method: snapshot.collection_method } : {}),
+    ...(snapshot.fallback_reason && !partial ? { fallback_reason: snapshot.fallback_reason } : {}),
     retry_after_seconds: 3600,
   });
 
@@ -622,16 +626,17 @@ async function buildSnapshotOnRemoteHosts(hosts, previousSnapshotPath) {
   }, { stopOnUpstreamFailure: fullCatalogueOnly || Boolean(retailerDatabase) });
 }
 
-async function downloadOnHost(host, foodPage = false) {
-  const script = await readFile(resolve(projectRoot, "scripts/download-public-catalog.py"));
+async function downloadOnHost(host, foodPage = false, firefox = false) {
+  const script = await readFile(resolve(projectRoot, firefox ? "scripts/download-firefox-catalog.mjs" : "scripts/download-public-catalog.py"));
   const local = host === "local";
-  const options = foodPage ? ["--food-page"] : [];
-  const args = local ? ["-", ...options] : ["-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+  const interpreter = firefox ? "node" : "python3";
+  const options = firefox ? ["--input-type=module", "-", "--collect-firefox"] : ["-", ...(foodPage ? ["--food-page"] : [])];
+  const args = local ? options : ["-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
     "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=2",
-    "--", host, ["python3", "-", ...options].join(" ")];
+    "--", host, [interpreter, ...options].join(" ")];
   const packed = await new Promise((accept, reject) => {
-    const child = execFile(local ? "python3" : "ssh", args, {
-      cwd: projectRoot, encoding: "buffer", maxBuffer: 64 * 1024 * 1024, timeout: 600000,
+    const child = execFile(local ? interpreter : "ssh", args, {
+      cwd: projectRoot, encoding: "buffer", maxBuffer: 64 * 1024 * 1024, timeout: firefox ? 1500000 : 600000,
     }, (err, stdout, stderr) => {
       if (!err) return accept(stdout);
       const error = new Error(stderr.toString().slice(-2048) || "Catalogue downloader failed.");
@@ -642,7 +647,14 @@ async function downloadOnHost(host, foodPage = false) {
     child.stdin.on("error", () => {}); // execFile reports an unreachable runner on close.
     child.stdin.end(script);
   });
-  return JSON.parse(gunzipSync(packed, { maxOutputLength: 256 * 1024 * 1024 }));
+  const raw = JSON.parse(gunzipSync(packed, { maxOutputLength: 256 * 1024 * 1024 }));
+  if (firefox) {
+    const evidence = resolve(dirname(snapshotPath), "last-firefox-source.json.gz");
+    await mkdir(dirname(evidence), { recursive: true });
+    await writeFile(evidence + ".tmp", packed);
+    await rename(evidence + ".tmp", evidence);
+  }
+  return raw;
 }
 
 function snapshotOutputFiles() {
@@ -655,6 +667,13 @@ function snapshotOutputFiles() {
 
 async function recoverSourceFailure(error, previousSnapshotPath) {
   const code = refreshErrorCode(error);
+  const browserHost = process.env.POSOKANEI_FIREFOX_FALLBACK_HOST;
+  if (browserHost && canUseFirefoxFallback(code)) {
+    console.log(`Usual catalogue download failed (${code}); collecting the full catalogue in regular Firefox.`);
+    await buildOnDownloadOnlyHost(browserHost, previousSnapshotPath, code);
+    catalogueSourceHost = browserHost;
+    return;
+  }
   if (process.env.POSOKANEI_ALLOW_ARCHIVE_FALLBACK === "1" &&
       ["upstream_http_403", "refresh_runners_failed"].includes(code)) {
     try {
@@ -759,10 +778,15 @@ async function buildFoodPageFallback(host, previousSnapshotPath) {
   await writeSnapshotFiles(merged, previous, snapshotOutputFiles());
 }
 
-async function buildOnDownloadOnlyHost(host, previousSnapshotPath) {
-  const raw = await downloadOnHost(host);
+async function buildOnDownloadOnlyHost(host, previousSnapshotPath, fallbackReason = "") {
+  const raw = await downloadOnHost(host, false, Boolean(fallbackReason));
+  raw.collection_method = fallbackReason ? "firefox_fallback" : "direct_api";
   const previous = JSON.parse(await readFile(previousSnapshotPath, "utf8"));
-  await writeSnapshotFiles(raw, previous, snapshotOutputFiles());
+  if (fallbackReason) {
+    raw.fallback_reason = fallbackReason;
+    raw.comparison_base_generated_at = previous.generated_at;
+  }
+  await writeSnapshotFiles(reconcileFullCatalogue(raw, previous), previous, snapshotOutputFiles());
   prepareDownloadHostImages = true;
 }
 
@@ -1328,14 +1352,15 @@ async function readTargetPassword(target) {
 }
 
 async function publishRefreshToTarget(target, expectedGeneratedAt) {
-  const { partial_refresh: partial } = JSON.parse(await readFile(metaPath, "utf8"));
-  if (partial) {
+  const { partial_refresh: partial, comparison_base_generated_at: comparedAt } = JSON.parse(await readFile(metaPath, "utf8"));
+  if (partial || comparedAt) {
     const url = target.publicCatalogUrl || publicDataUrl(target, "catalog.json");
     const live = await fetchPublicJson(url.replace(/catalog\.json$/, "catalog-meta.json"));
-    const base = partial.base_generated_at || partial.last_full_refresh_at;
-    if (Date.parse(live.generated_at) > Date.parse(expectedGeneratedAt) ||
+    const base = partial?.base_generated_at || partial?.last_full_refresh_at || comparedAt;
+    const mirrorAdvanced = comparedAt && live.generated_at !== expectedGeneratedAt && Date.parse(live.generated_at) > Date.parse(base);
+    if (Date.parse(live.generated_at) > Date.parse(expectedGeneratedAt) || mirrorAdvanced ||
         (target.required && ![base, expectedGeneratedAt].includes(live.generated_at))) {
-      throw new Error("Published catalogue changed since the partial update was prepared.");
+      throw new Error("Published catalogue changed since the update was prepared.");
     }
   }
   const password = await readTargetPassword(target);
@@ -1592,6 +1617,8 @@ async function verifyPublicRefreshFiles(expectedGeneratedAt, target) {
         partialReceiptMatches: isPublishedPartialReceipt(publicRefreshStatus, publicSnapshot) &&
           isPublishedPartialReceipt(publicRefreshStatus, publicMeta),
         statusValue: publicRefreshStatus.status || "",
+        collectionMethodMatches: Boolean(publicSnapshot.partial_refresh) || [publicMeta, publicCatalogHealth, publicRefreshStatus]
+          .every(file => file.collection_method === publicSnapshot.collection_method && file.fallback_reason === publicSnapshot.fallback_reason),
       };
       const timestamps = [
         observed.snapshot,
@@ -1605,6 +1632,7 @@ async function verifyPublicRefreshFiles(expectedGeneratedAt, target) {
       const expectedAt = Date.parse(expectedGeneratedAt);
       if (
         timestamps.every((value) => value === observed.snapshot) &&
+        observed.collectionMethodMatches &&
         (publicSnapshot.partial_refresh ? observed.partialReceiptMatches : observed.statusValue === "ok") &&
         Number.isFinite(publishedAt) &&
         publishedAt >= expectedAt &&

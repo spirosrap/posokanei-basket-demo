@@ -471,6 +471,12 @@ The September 28 incident was a missing Lidl feed on independent runners, not a
 connection failure. Do not bypass coverage guards or change network settings to
 resolve this condition. The existing hourly refresh handles isolation and recovery.
 
+### Full catalogue through Firefox
+
+The hourly job tries the usual downloader first. Set `POSOKANEI_FIREFOX_FALLBACK_HOST=dell-pc` to enable the agreed full-catalogue fallback after an upstream 403, temporary server error or connection failure. A rate limit ends the attempt. The Linux runner needs Node with native WebSocket support, Sway and regular Firefox. A user-local Firefox installation can be placed at `~/.local/share/kalathitimon-firefox/current/firefox`. Each run opens a fresh profile on a temporary Wayland display, reads one page at a time, and checks product IDs, category totals, retailer keys, prices and source timestamps. A failed browser read leaves the last published catalogue in place.
+
+The published catalogue, health and refresh receipt record `collection_method` as `direct_api` or `firefox_fallback`. A Firefox receipt includes the direct failure code in `fallback_reason`. The runner saves the most recent complete, unmerged Firefox response set as `last-firefox-source.json.gz` alongside the staged catalogue. The catalogue process uses no model tokens. A Firefox run can update prices on existing daily bargains and skips AI selection of new bargains.
+
 ### Hourly retailer fallback
 
 On the refresh host, set `POSOKANEI_RETAILER_DATABASE` to the independent hourly collector’s SQLite database and `POSOKANEI_PRICEFEED_SRC` to its Python source directory. The interpreter and optional pickup browser settings are in `.env.example`. The hourly job tries the full feed first. With this fallback enabled, an upstream refusal or service error triggers the retailer check immediately.

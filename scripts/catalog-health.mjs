@@ -15,6 +15,8 @@ export function buildCatalogHealthSnapshot({ currentSnapshot, previousSnapshot =
     schema_version: 1,
     generated_at: current.generated_at,
     source: String(currentSnapshot?.source || ""),
+    ...(currentSnapshot.collection_method && !currentSnapshot.partial_refresh ? { collection_method: currentSnapshot.collection_method } : {}),
+    ...(currentSnapshot.fallback_reason && !currentSnapshot.partial_refresh ? { fallback_reason: currentSnapshot.fallback_reason } : {}),
     current,
     availability: currentSnapshot.availability || null,
     previous: previous?.product_count ? previous : null,

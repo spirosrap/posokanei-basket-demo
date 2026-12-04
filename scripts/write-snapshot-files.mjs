@@ -28,6 +28,9 @@ export async function writeSnapshotFiles(rawSnapshot, previousSnapshot, {
     categories: snapshot.categories,
     retailers: snapshot.retailers,
     coverage: snapshot.coverage,
+    ...(snapshot.comparison_base_generated_at && !snapshot.partial_refresh ? { comparison_base_generated_at: snapshot.comparison_base_generated_at } : {}),
+    ...(snapshot.collection_method && !snapshot.partial_refresh ? { collection_method: snapshot.collection_method } : {}),
+    ...(snapshot.fallback_reason && !snapshot.partial_refresh ? { fallback_reason: snapshot.fallback_reason } : {}),
     ...(snapshot.partial_refresh ? { partial_refresh: snapshot.partial_refresh, availability: snapshot.availability } : {}),
     price_change_stats: priceChangeStats,
   };

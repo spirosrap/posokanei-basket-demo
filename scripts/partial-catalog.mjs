@@ -1,10 +1,19 @@
 const foodCategory = "fb7311d1172f411dba075194a4120689";
 const amount = value => Number.isFinite(value) && value > 0;
 
-function sourceTime(value) {
+export function sourceTime(value) {
   // The upstream also sends local-looking ISO timestamps without an offset.
   if (typeof value !== "string" || !value) return NaN;
   return Date.parse(/^\d{4}-\d\d-\d\dT[\d:.]+$/.test(value) ? value + "Z" : value);
+}
+
+export function updatedPriceStats(initial, retailerPrices) {
+  const greek = retailerPrices.filter(o => o.country === "GR" && amount(o.price));
+  const prices = greek.map(o => o.price);
+  const unitPrices = greek.map(o => o.price_normalized).filter(amount);
+  return { ...initial, min_price: Math.min(...prices), max_price: Math.max(...prices),
+    avg_price: Math.round(prices.reduce((sum, p) => sum + p, 0) / prices.length * 100) / 100,
+    min_unit_price: unitPrices.length ? Math.min(...unitPrices) : null, retailer_count: greek.length };
 }
 
 export function mergeFoodPages(previous, pages, observedAt) {
@@ -63,12 +72,7 @@ export function mergeFoodPages(previous, pages, observedAt) {
     if (!updated) return product;
     const result = { ...product, retailer_prices: retailerPrices };
     if (priceStatsChanged) {
-      const greek = retailerPrices.filter(o => o.country === "GR" && amount(o.price));
-      const prices = greek.map(o => o.price);
-      const unitPrices = greek.map(o => o.price_normalized).filter(amount);
-      result.price_stats = { ...product.price_stats, min_price: Math.min(...prices), max_price: Math.max(...prices),
-        avg_price: Math.round(prices.reduce((sum, p) => sum + p, 0) / prices.length * 100) / 100,
-        min_unit_price: unitPrices.length ? Math.min(...unitPrices) : null, retailer_count: greek.length };
+      result.price_stats = updatedPriceStats(product.price_stats, retailerPrices);
     }
     return result;
   });

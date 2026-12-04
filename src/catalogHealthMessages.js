@@ -1,5 +1,7 @@
 const messages = {
   el: {
+    catalogHealthFirefoxMethod: "Μέθοδος τελευταίας πλήρους ενημέρωσης · Firefox μετά από αποτυχία της απευθείας λήψης.",
+    catalogHealthDirectMethod: "Μέθοδος τελευταίας πλήρους ενημέρωσης · Απευθείας λήψη από το PosoKanei.",
     catalogHealthDocumentTitle: "Υγεία καταλόγου · Καλάθι Τιμών",
     catalogHealthDocumentDescription:
       "Δες την πληρότητα, τη φρεσκάδα και τις μεταβολές κάλυψης του συγχρονισμένου καταλόγου PosoKanei.",
@@ -50,6 +52,8 @@ const messages = {
     catalogRootFood: "Τρόφιμα",
   },
   en: {
+    catalogHealthFirefoxMethod: "Last full refresh used Firefox after the direct download failed.",
+    catalogHealthDirectMethod: "Last full refresh used the direct PosoKanei download.",
     catalogHealthDocumentTitle: "Catalogue health · Price Basket",
     catalogHealthDocumentDescription:
       "See the completeness, freshness, and coverage changes of the synchronized PosoKanei catalogue.",

@@ -173,6 +173,7 @@ function with_refresh_status(array $status): array
         'catalog_availability' => $meta['availability'] ?? null,
         'partial_refresh' => $partial,
         'last_full_refresh_at' => $lastFull,
+        'last_full_refresh_method' => (string) ($meta['collection_method'] ?? ''),
         'refresh_status' => $outcome,
         'refresh_checked_at' => (string) ($refreshStatus['checked_at'] ?? ''),
         'refresh_error' => $error,

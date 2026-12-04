@@ -208,6 +208,7 @@ const categories = categoriesRaw.categories || categoriesRaw;
 const { products, rootCategories } = await fetchProducts(categories);
 
 const rawSnapshot = {
+  collection_method: "direct_api",
   generated_at: new Date().toISOString(),
   source: API_ORIGIN,
   stats,

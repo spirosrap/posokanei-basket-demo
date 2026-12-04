@@ -36,6 +36,7 @@ export function normalizeCatalogHealth(raw = {}) {
     schemaVersion: normalizeCount(raw.schema_version ?? raw.schemaVersion) || 1,
     generatedAt: String(raw.generated_at || raw.generatedAt || current.generatedAt),
     source: String(raw.source || ""),
+    collectionMethod: raw.collection_method || "",
     current,
     previous: previous?.productCount ? previous : null,
   };

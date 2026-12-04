@@ -156,6 +156,8 @@ export default function CatalogHealthPage({ appBasePath, ui }) {
               <div>
                 <strong>{bannerTitle}</strong>
                 <p>{bannerBody}</p>
+                {health.collectionMethod === "firefox_fallback" && <small>{t("catalogHealthFirefoxMethod")}</small>}
+                {health.collectionMethod === "direct_api" && <small>{t("catalogHealthDirectMethod")}</small>}
                 {state.updateStatus?.partialRefresh && <small>{appText("lastFullUpdate", {
                   time: formatDataTime(state.updateStatus.lastFullRefreshAt, locale, t),
                 })}</small>}
