@@ -2094,7 +2094,9 @@ function AppIntro({ health, updateStatus }) {
   const coverageDegraded = isCatalogCoverageDegraded(updateStatus);
   const isSnapshot = health.source === "snapshot";
   const partialUpdate = updateStatus?.refreshStatus === "partial" && updateStatus.partialRefresh;
-  const updatedTime = formatDataTime(resolveCatalogUpdatedAt(health, updateStatus), locale, t);
+  const updatedTime = formatDataTime(
+    (partialUpdate && updateStatus.refreshCheckedAt) || resolveCatalogUpdatedAt(health, updateStatus), locale, t,
+  );
   return (
     <section className="app-intro" aria-label={t("appPurpose")}>
       <div>

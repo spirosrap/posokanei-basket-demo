@@ -470,3 +470,13 @@ warning clears. A partial reappearance below that threshold remains guarded.
 The September 28 incident was a missing Lidl feed on independent runners, not a
 connection failure. Do not bypass coverage guards or change network settings to
 resolve this condition. The existing hourly refresh handles isolation and recovery.
+
+### Hourly retailer fallback
+
+On the refresh host, set `POSOKANEI_RETAILER_DATABASE` to the independent hourly collector’s SQLite database and `POSOKANEI_PRICEFEED_SRC` to its Python source directory. The interpreter and optional pickup browser settings are in `.env.example`. The hourly job tries the full feed first. With this fallback enabled, an upstream refusal or service error triggers the retailer check immediately.
+
+The job joins the latest completed snapshot for each retailer against `config/verified-retailer-matches.csv`. A review binds one retailer SKU and exact pack to one existing Greek catalogue offer. A changed source identity, an unavailable pack or an observation over 90 minutes old is ineligible. The supplemental AB list is capped at two batches. A changed price requires matching single-pack prices at two named pickup stores. Each hour the job can check up to four new AB differences across Athens, Patras and Thessaloniki. The independent Market In and Halkiadakis snapshots currently provide one storefront context each. Their matching prices count as confirmations and any new difference stays pending. The Halkiadakis coffee SKU 759 stays outside the fallback.
+
+A published partial receipt records per-retailer coverage, changed amounts, and the last full refresh. Only covered offers receive new observation times. A successful full feed takes the usual full-publication path on the next check.
+
+When exactly the same published offers are checked again at unchanged prices on the same Athens date, the job uploads only `data/refresh-status.json`. Its `retailer_recheck.observations` groups exact product IDs by retailer and observation time. The catalogue generation and last full-refresh timestamp retain their original values. A change in price, verified coverage or calendar day uses normal catalogue publication.

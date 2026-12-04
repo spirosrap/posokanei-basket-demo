@@ -196,3 +196,16 @@ test("runner history survives a successful fallback and later runs with private 
   assert.equal(records[0].run_id, records[1].run_id);
   assert.equal((await stat(path)).mode & 0o777, 0o600);
 });
+
+test("a configured independent feed takes over at the first upstream refusal", async () => {
+  const attempted = [];
+  await assert.rejects(tryRefreshHosts(["first", "unused"], async host => {
+    attempted.push(host);
+    throw commandFailure("/meta/stats returned HTTP 403", "source_probe");
+  }, async () => {}, { retailerFallback: true }), error => {
+    assert.equal(error.refreshDiagnostics.reason, "upstream-declined");
+    assert.equal(error.refreshDiagnostics.runners.length, 1);
+    return true;
+  });
+  assert.deepEqual(attempted, ["first"]);
+});
