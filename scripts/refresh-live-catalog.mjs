@@ -40,6 +40,10 @@ import {
 } from "./catalog-publication-guard.mjs";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+if (existsSync(resolve(projectRoot, "maintenance/index.html"))) {
+  console.error("The PosoKanei catalogue is withdrawn. Collection and publication are paused.");
+  process.exit(1);
+}
 loadLocalEnv(resolve(projectRoot, ".env.local"));
 const uploadEnabled = !process.argv.includes("--no-upload");
 const archiveOnly = process.argv.includes("--archive-only");

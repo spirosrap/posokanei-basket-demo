@@ -1,0 +1,15 @@
+ModPagespeed off
+DirectoryIndex index.html
+<IfModule mod_headers.c>
+  <FilesMatch "^(index\.html|sw\.js)$">
+    Header set Cache-Control "no-store, max-age=0"
+  </FilesMatch>
+</IfModule>
+RewriteEngine On
+RewriteCond %{HTTP_HOST} ^www\.kalathitimon\.com$ [NC]
+RewriteRule ^ https://kalathitimon.com%{REQUEST_URI} [R=301,L]
+RewriteRule ^(?:data|api|history|assets|\.withdrawn-catalogue[^/]*)(?:/|$) - [G,L,NC]
+RewriteRule ^(?:health|changes|bargains|s)(?:/|$) index.html [L]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.html [L]

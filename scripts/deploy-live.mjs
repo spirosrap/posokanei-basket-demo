@@ -8,7 +8,12 @@ import { spawn } from "node:child_process";
 import { uploadFileAtomic } from "./ftp-atomic-upload.mjs";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const distRoot = resolve(projectRoot, "dist");
+const maintenanceRoot = resolve(projectRoot, "maintenance");
+const maintenance = existsSync(resolve(maintenanceRoot, "index.html"));
+if (maintenance && process.argv.slice(2).some((arg) => arg !== "--mirror")) {
+  throw new Error("The PosoKanei catalogue is withdrawn. Only the public notice can be deployed.");
+}
+const distRoot = maintenance ? maintenanceRoot : resolve(projectRoot, "dist");
 loadLocalEnv(resolve(projectRoot, ".env.local"));
 
 const deployTarget = process.argv.includes("--mirror") ? "mirror" : "primary";

@@ -1,5 +1,15 @@
 # Deployment Notes
 
+## Current production state · 7 December 2026
+
+The PosoKanei catalogue is withdrawn on the primary site and the compatibility mirror.
+The Mac mini's catalogue publisher and direct-API recovery notification are disabled.
+The public notice in `maintenance/` explains PosoKanei's written response.
+While that notice is in place, the live deploy command publishes the notice files only,
+and the live refresh command exits before contacting PosoKanei. The independent
+retailer preview is separate. The catalogue deployment instructions below describe
+the earlier service.
+
 Primary target:
 
 ```text
