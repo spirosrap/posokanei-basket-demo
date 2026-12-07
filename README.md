@@ -9,6 +9,8 @@
 >
 > We stopped automatic updates and withdrew PosoKanei prices, price history and downloads from the KalathiTimon website and its mirror. PosoKanei told us in writing that the authority cannot approve redistribution of supermarket data through third-party apps. It directed us to each supermarket for access to its original data. The documentation below describes the service before the pause. [Site notice](https://kalathitimon.com/)
 
+> [Πώς ελέγχαμε τις τιμές · Historical methods and offline examples](docs/historical-methods/README.md)
+
 ## Ελληνικά
 
 **Ζωντανή εφαρμογή:** [kalathitimon.com](https://kalathitimon.com/)
