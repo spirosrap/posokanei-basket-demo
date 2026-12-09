@@ -3,6 +3,15 @@ import test from "node:test";
 import { createRuntimeCatalog } from "../scripts/catalog-runtime.mjs";
 import { normalizeProduct } from "./posokaneiApi.js";
 
+test("runtime preserves a verified retailer unit price for a multipack", () => {
+  const product = { id: "multipack", unit: "kg", unit_quantity: 0.19, retailer_prices: [
+    { retailer: "shop", price: 3.18, price_normalized: 5.58, storefront_observation: { unit_price: 5.58 } },
+  ] };
+  const [result] = createRuntimeCatalog({ products: [product] }).products;
+  assert.equal(result.retailer_prices[0].price_normalized, 5.58);
+  assert.equal(result.min_unit_price, 5.58);
+});
+
 test("compact and detail views use the same PosoKanei unit price at a rounding boundary", () => {
   const product = { id: "shower-gel", name: "400 ml", unit: "L", unit_quantity: 0.4,
     retailer_prices: [{ retailer: "shop", price: 2.39, price_normalized: 5.97 }] };

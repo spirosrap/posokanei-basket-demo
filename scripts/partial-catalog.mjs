@@ -8,7 +8,7 @@ export function sourceTime(value) {
 }
 
 export function updatedPriceStats(initial, retailerPrices) {
-  const greek = retailerPrices.filter(o => o.country === "GR" && amount(o.price));
+  const greek = retailerPrices.filter(o => String(o.country || "GR").toUpperCase() === "GR" && amount(o.price));
   const prices = greek.map(o => o.price);
   const unitPrices = greek.map(o => o.price_normalized).filter(amount);
   return { ...initial, min_price: Math.min(...prices), max_price: Math.max(...prices),

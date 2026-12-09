@@ -431,6 +431,7 @@ async function refreshCatalog() {
     checked_at: new Date().toISOString(),
     generated_at: partial?.last_full_refresh_at || snapshot.generated_at,
     ...(partial ? { published_at: snapshot.generated_at, partial_refresh: partial } : {}),
+    ...(snapshot.price_tie_checks && { price_tie_checks: snapshot.price_tie_checks }),
     product_count: productCount,
     ...(snapshot.collection_method && !partial ? { collection_method: snapshot.collection_method } : {}),
     ...(snapshot.fallback_reason && !partial ? { fallback_reason: snapshot.fallback_reason } : {}),

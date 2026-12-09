@@ -13,3 +13,6 @@ deploy/*.zip
 .vercel/
 .idea/
 .vscode/
+
+# Python bytecode
+__pycache__/

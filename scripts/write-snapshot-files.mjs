@@ -32,6 +32,7 @@ export async function writeSnapshotFiles(rawSnapshot, previousSnapshot, {
     ...(snapshot.collection_method && !snapshot.partial_refresh ? { collection_method: snapshot.collection_method } : {}),
     ...(snapshot.fallback_reason && !snapshot.partial_refresh ? { fallback_reason: snapshot.fallback_reason } : {}),
     ...(snapshot.partial_refresh ? { partial_refresh: snapshot.partial_refresh, availability: snapshot.availability } : {}),
+    ...(snapshot.price_tie_checks && { price_tie_checks: snapshot.price_tie_checks }),
     price_change_stats: priceChangeStats,
   };
 

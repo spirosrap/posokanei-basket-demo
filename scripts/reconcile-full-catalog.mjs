@@ -35,7 +35,7 @@ export function validatePosokaneiCatalogue(snapshot, previousGeneratedAt, now = 
 }
 
 // Preserve newer observations for the same pack, including prices checked directly at the retailer.
-export function reconcileFullCatalogue(snapshot, previous, now = Date.now()) {
+export function reconcileFullCatalogue(snapshot, previous, now = Date.now(), ties = []) {
   const before = new Map(previous.products.map(p => [p.id, p]));
   const observed = Date.parse(snapshot.generated_at);
   if (!Number.isFinite(observed) || observed <= Date.parse(previous.generated_at) || observed > now + 60000) {
@@ -44,10 +44,14 @@ export function reconcileFullCatalogue(snapshot, previous, now = Date.now()) {
   const cutoff = observed + 86400000;
   for (const product of snapshot.products) {
     const prior = before.get(product.id);
-    const offers = new Map((prior?.retailer_prices || []).map(o => [o.country + "/" + o.retailer, o]));
+    const previousOffers = prior?.retailer_prices || [];
+    const offers = new Map(previousOffers.map(o => [offerKey(o), o]));
+    if (offers.size !== previousOffers.length || new Set(product.retailer_prices.map(offerKey)).size !== product.retailer_prices.length) {
+      throw Error("Ambiguous retailer offers for " + product.id);
+    }
     let recalculate = false;
     product.retailer_prices = product.retailer_prices.map(offer => {
-      const old = offers.get(offer.country + "/" + offer.retailer);
+      const old = offers.get(offerKey(offer));
       const time = sourceTime(offer.last_updated);
       if (!Number.isFinite(time) || time > cutoff || !Number.isFinite(offer.price) || offer.price <= 0) {
         throw Error("Invalid price or source date for " + product.id + "/" + offer.retailer);
@@ -57,9 +61,21 @@ export function reconcileFullCatalogue(snapshot, previous, now = Date.now()) {
       if (old.price !== offer.price && (prior.unit !== product.unit || prior.unit_quantity !== product.unit_quantity)) {
         throw Error("Price and pack size both changed for " + product.id);
       }
+      // A shop observation advances last_updated, but the feed may revise that same
+      // dated offer again. Keep checking disagreements on its original feed timestamp.
+      const verifiedFeedTime = old.source_kind === "retailer_storefront"
+        ? sourceTime(old.storefront_observation?.feed_updated_at) : NaN;
+      if ((oldTime === time || (oldTime > time && verifiedFeedTime === time)) &&
+          old.price !== offer.price && countryOf(offer) === "GR") {
+        ties.push({ product, prior, old, incoming: offer });
+      }
       if (Number.isFinite(oldTime) && (oldTime > time || (oldTime === time && (old.price !== offer.price || old.source_kind === "retailer_storefront")))) {
         if (prior.unit !== product.unit || prior.unit_quantity !== product.unit_quantity) throw Error("Cannot carry a price across a pack-size change");
         if (offer.price !== old.price || offer.price_normalized !== old.price_normalized) recalculate = true;
+        if (old.source_kind === "retailer_storefront" && old.storefront_observation && old.price === offer.price &&
+            (!Number.isFinite(verifiedFeedTime) || time > verifiedFeedTime)) {
+          return { ...old, storefront_observation: { ...old.storefront_observation, feed_updated_at: offer.last_updated } };
+        }
         return old;
       }
       if (!Number.isFinite(oldTime) && old.price !== offer.price) throw Error("Missing previous source time for a conflicting price on " + product.id);
